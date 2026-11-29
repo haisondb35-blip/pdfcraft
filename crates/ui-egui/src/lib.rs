@@ -57,6 +57,7 @@ mod home;
 mod hotbar;
 mod panels;
 pub mod panes;
+pub mod tab_group;
 pub use print_ui::{
     DefaultPaperSource, Handling as PrintHandling, OptionsSource, PrintDraft, PrinterPapersSource, PrinterSetup, PrinterSource, Spooler,
     TwoSidedSource, Which as PrintWhich, system_printers, system_two_sided,
@@ -64,6 +65,7 @@ pub use print_ui::{
 pub use redact_ui::{HiddenDraft, RedactPrefs, SearchDraft as RedactSearchDraft, SearchMode as RedactSearchMode};
 /// The AI Assistant pane: Claude or ChatGPT working on the open PDF.
 pub mod assistant;
+pub use tab_group::{TabGroup, TabGroupColor, TabGroupId};
 pub mod i18n;
 pub mod viewer_prefs;
 // PLAN: the lead adds `mod notices; mod icons; mod brand; mod colour_picker; pub mod fonts;` here, and `pub mod settings;` in app.rs, at combine (L-212).
@@ -144,8 +146,8 @@ pub use platform::ui_scale;
 use state::OpenRequest;
 use state::ToolRunner;
 pub use state::{
-    CommentClip, LeftPanel, LinkOrigin, Mode, OpenOutcome, PageClip, PagePropsDraft, PasswordPrompt, PendingLink, PendingRemoteLink, QuickTool,
-    RECENT_FILES_DEFAULT, RECENT_FILES_MAX, RecentFile, RightPanel, UnlockPrompt,
+    CommentClip, DeletePagesDraft, LeftPanel, LinkOrigin, Mode, OpenOutcome, PageClip, PagePropsDraft, PasswordPrompt, PendingLink,
+    PendingRemoteLink, QuickTool, RECENT_FILES_DEFAULT, RECENT_FILES_MAX, RecentFile, RightPanel, UnlockPrompt,
 };
 pub use tools::bulk_fields;
 use tools::calc_order_ui;
@@ -207,6 +209,8 @@ struct PendingOpen {
     ready: Option<open_worker::ResultKind>,
     /// Reopen Closed Tab asked for it: its closed-tab entry goes once it has opened, and stays when it fails.
     reopen: bool,
+    /// Optional tab group and originating pane to join once the opened tab is created ("New tab in group").
+    target_group: Option<(tab_group::TabGroupId, panes::Place)>,
 }
 
 /// A named destination being looked up in a document.
@@ -265,6 +269,11 @@ pub struct PdfCraftApp {
     /// The Claude pane's own control channel (a fresh token, a free port): requests from the Claude it started.
     pub(crate) assistant_control: Option<craft::automation::ControlChannel>,
     pub(crate) closed_tabs: Vec<String>,
+    /// Browser-styled tab groups for document tabs.
+    pub tab_groups: Vec<tab_group::TabGroup>,
+    pub next_group_id: u64,
+    pub editing_group: Option<tab_group::TabGroupId>,
+    pub group_title_draft: String,
     /// The Rename dialog's name being typed.
     pub(crate) rename_draft: Option<rename_ui::RenameDraft>,
     /// A name typed in Rename whose "Save and Rename" save did not go through; the dialog opens
@@ -525,6 +534,9 @@ pub struct PdfCraftApp {
     pub screen_mode: craft::ui::shell::ScreenMode,
     /// Reports unsaved work, or an open OCR review, to the embedding page (web, see [`HostDirtyFn`]).
     pub host_dirty: Option<HostDirtyFn>,
+    /// Requests from the operating system, polled at the start of every frame's logic (macOS Apple
+    /// events: files opened from the Finder, Open With or the Dock, and quit).
+    pub os_events: Option<Box<dyn Fn()>>,
     /// The "save changes?" questions of a closing tab or a quit, asked one document at a time.
     pub(crate) close_guard: Option<craft::quit::CloseGuard<DocId>>,
     /// The open `UnsavedChangesDialog` belonging to `close_guard`, kept across a frame panic.
@@ -664,6 +676,8 @@ pub struct PdfCraftApp {
     pub(crate) clipboard: craft::platform::clipboard::Clipboard,
     /// Page Properties: which pages, and the tab order they have.
     pub page_props_draft: Option<PagePropsDraft>,
+    /// Delete pages: the document and pages the confirmation dialog would delete.
+    pub delete_pages_draft: Option<DeletePagesDraft>,
     /// Prepare a form ▸ Preview: fill the form instead of editing its fields.
     pub form_preview: bool,
     /// Where autosaves go (`None`: autosave off, e.g. on the web and in tests).

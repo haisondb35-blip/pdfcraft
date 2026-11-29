@@ -287,6 +287,10 @@ impl PdfCraftApp {
             status_captions_lang: None,
             views: Vec::new(),
             closed_tabs: Vec::new(),
+            tab_groups: Vec::new(),
+            next_group_id: 1,
+            editing_group: None,
+            group_title_draft: String::new(),
             rename_draft: None,
             rename_returned: rename_ui::Returned::default(),
             active: None,
@@ -405,6 +409,7 @@ impl PdfCraftApp {
             unlock_prompt: None,
             screen_mode: Default::default(),
             host_dirty: None,
+            os_events: None,
             close_guard: None,
             close_guard_dialog: None,
             props_session: None,
@@ -474,6 +479,7 @@ impl PdfCraftApp {
             last_copied_file: None,
             clipboard,
             page_props_draft: None,
+            delete_pages_draft: None,
             form_preview: false,
             #[cfg(not(target_arch = "wasm32"))]
             recovery: store,
@@ -753,6 +759,10 @@ impl PdfCraftApp {
     fn logic_unguarded(&mut self, ctx: &egui::Context) {
         #[cfg(test)]
         self.injected_panic(crate::frame_guard::FramePart::Logic);
+        // Files the operating system asked to open reach the intake before this frame opens it.
+        if let Some(poll) = &self.os_events {
+            poll();
+        }
         #[cfg(not(target_arch = "wasm32"))]
         self.poll_script_dialog(ctx);
         // The assistant's channel, open from the start and listed for the other Craft apps.
