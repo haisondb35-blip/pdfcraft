@@ -154,6 +154,8 @@ pub(crate) const MCP_OPTIONS: &[OptionSpec] = &[
     OptionSpec { name: "--root", takes_value: true },
     OptionSpec { name: "--compact", takes_value: false },
     OptionSpec { name: "--app", takes_value: true },
+    OptionSpec { name: "--headless", takes_value: false },
+    OptionSpec { name: "--when-closed", takes_value: true },
 ];
 
 /// The arguments that are not options or their values. Which tokens are values is the spec's
