@@ -4,6 +4,8 @@ use pdfcraft_cos::{Document, SaveOptions, write_full, write_incremental};
 
 use super::*;
 
+#[path = "added_view_tests.rs"]
+mod added_view_tests;
 #[path = "mark_transaction_tests.rs"]
 mod mark_transactions;
 #[path = "paragraph_grouping_tests.rs"]
@@ -4236,6 +4238,123 @@ fn a_five_letter_prefix_is_not_a_subset_tag() {
     assert_eq!(lines.len(), 3, "{:?}", lines.iter().map(|l| &l.text).collect::<Vec<_>>());
 }
 
+/// A page drawing `content` in two Chromium-style Type 3 subsets of one face, `/F1` and `/F2`
+/// (#5769): each encodes only its own glyphs, the first the space, `a` and `b`, the second `c` and
+/// `d`. `fillers` more resources for `/F1` are listed under names that sort first.
+fn two_type3_subsets(content: &str, fillers: usize) -> Document {
+    type3_subsets(content, fillers, &[&[(32, "space", 250), (97, "a", 500), (98, "b", 500)], &[(99, "c", 500), (100, "d", 500)]])
+}
+
+/// A page drawing `content` in Chromium-style Type 3 subsets of one face, `/F1`, `/F2` and so on,
+/// one per entry of `subsets`, each encoding only its own glyphs (code, glyph name, width).
+/// `fillers` more resources for `/F1` are listed under names that sort first.
+fn type3_subsets(content: &str, fillers: usize, subsets: &[&[(u32, &str, u32)]]) -> Document {
+    let (descriptor, proc) = (5 + subsets.len(), 6 + subsets.len());
+    let type3 = |glyphs: &[(u32, &str, u32)]| {
+        let (first, last) = (glyphs[0].0, glyphs[glyphs.len() - 1].0);
+        let widths: Vec<String> = (first..=last).map(|code| glyphs.iter().find(|g| g.0 == code).map_or(0, |g| g.2).to_string()).collect();
+        let names: Vec<String> = glyphs.iter().map(|(code, name, _)| format!("{code} /{name}")).collect();
+        let procs: Vec<String> = glyphs.iter().map(|(_, name, _)| format!("/{name} {proc} 0 R")).collect();
+        format!(
+            "<< /Type /Font /Subtype /Type3 /FontBBox [0 0 1000 1000] /FontMatrix [0.001 0 0 0.001 0 0] /FirstChar {first} /LastChar {last}              /Widths [{}] /Encoding << /Type /Encoding /Differences [{}] >> /CharProcs << {} >> /Resources << >> /FontDescriptor {descriptor} 0 R >>",
+            widths.join(" "),
+            names.join(" "),
+            procs.join(" "),
+        )
+    };
+    let fillers: String = (0..fillers).map(|i| format!("/A{i:04} 5 0 R ")).collect();
+    let names: String = (0..subsets.len()).map(|i| format!("/F{} {} 0 R ", i + 1, i + 5)).collect();
+    let mut objects = vec![
+        "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+        format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Contents 4 0 R /Resources << /Font << {fillers}{names}>> >> >>"),
+        stream("", content),
+    ];
+    objects.extend(subsets.iter().map(|glyphs| type3(glyphs)));
+    objects.push("<< /Type /FontDescriptor /FontName /AAAAAA+Inter /Flags 32 /FontBBox [0 0 1000 1000] /ItalicAngle 0 /Ascent 1000 /Descent 0 /CapHeight 700 /StemV 80 >>".to_owned());
+    objects.push(stream("", "500 0 d0"));
+    build(&objects.iter().map(String::as_str).collect::<Vec<_>>())
+}
+
+/// Edits the first word of `doc`'s two-row paragraph and returns the horizontal scales the
+/// rewrite sets, with the page's content.
+fn rewritten_scales(mut doc: Document) -> (Vec<String>, String) {
+    let blocks = text::text_blocks(&doc, 0).unwrap();
+    assert_eq!(blocks.len(), 1, "{blocks:?}");
+    let draft = blocks[0].editor_text.replacen("ab", "ba", 1);
+    assert!(draft.contains('\n'), "{draft:?}");
+    text::replace_block(&mut doc, 0, 0, &draft).unwrap();
+    let content = String::from_utf8_lossy(&page_content_bytes(&doc, 0)).into_owned();
+    (content.lines().filter(|l| l.ends_with(" Tz")).map(str::to_owned).collect(), content)
+}
+
+/// A line joined across two subsets of one font (#3661) is measured run by run, each in its own
+/// resource's widths. Measured in the first subset alone, the words only the second one can
+/// encode counted for nothing, the line seemed narrower than it is drawn, and a paragraph edit
+/// stretched every row to make up for it (`200 Tz` in the issue's file, #5769).
+#[test]
+fn a_paragraph_across_two_subsets_of_one_font_keeps_its_scale() {
+    let doc = two_type3_subsets("BT /F1 20 Tf 72 700 Td (ab ) Tj /F2 20 Tf (cd) Tj /F1 20 Tf 0 -24 Td (ba ) Tj /F2 20 Tf (dc) Tj ET", 0);
+    let (scales, content) = rewritten_scales(doc);
+    assert_eq!(scales, ["100 Tz"; 3], "{content}");
+    assert!(content.contains("(ba ) Tj") && content.contains("(cd) Tj"), "{content}");
+}
+
+/// The general case of the run-by-run measure: three subsets, the space only in the middle one.
+/// The edited row draws its first space as that subset's glyph, then joins its last word across a
+/// 5 pt gap, which reading turns into a space measured in the line's font. That subset has no
+/// space, so its face's space is used (the middle subset's 250 units), and the row, drawn exactly
+/// that wide, keeps `100 Tz`. Leaving the joined space out measured the row 5 pt short.
+#[test]
+fn a_space_joined_between_subsets_is_measured_in_the_face() {
+    let subsets: [&[(u32, &str, u32)]; 3] = [&[(97, "a", 500), (98, "b", 500)], &[(32, "space", 250)], &[(99, "c", 500), (100, "d", 500)]];
+    let content = "BT /F1 20 Tf 72 700 Td (ab) Tj /F2 20 Tf ( ) Tj /F3 20 Tf (cd) Tj /F1 20 Tf 50 0 Td (ba) Tj /F3 20 Tf -50 -24 Td (dc) Tj ET";
+    let doc = type3_subsets(content, 0, &subsets);
+    let lines = text::text_lines(&doc, 0).unwrap();
+    assert_eq!(lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>(), ["ab cd ba", "dc"]);
+    let (scales, content) = rewritten_scales(doc);
+    assert_eq!(scales, ["100 Tz"; 4], "{content}");
+}
+
+/// The run-by-run measure reads every run's font, also one past the first 256 resources that are
+/// read for the paragraph up front: kerning the row is drawn with (here 10 pt after `ab `) is kept
+/// the same way wherever the second subset is listed (the edited row is 55 pt where its text
+/// measures 45 pt: `122.2222 Tz`).
+#[test]
+fn a_subset_past_the_first_256_fonts_is_measured_too() {
+    let content = "BT /F1 20 Tf 72 700 Td [(ab ) -500] TJ /F2 20 Tf (cd) Tj /F1 20 Tf 0 -24 Td [(ba ) -500] TJ /F2 20 Tf (dc) Tj ET";
+    let (near, _) = rewritten_scales(two_type3_subsets(content, 0));
+    assert_eq!(near, ["122.2222 Tz", "122.2222 Tz", "100 Tz"], "the kerning is calibrated");
+    let (far, content) = rewritten_scales(two_type3_subsets(content, 300));
+    assert_eq!(far, near, "{content}");
+}
+
+/// A row restyled into another face (here bold for the whole paragraph) keeps the runs it was read
+/// from, but it is written in the new face: it is still measured whole in that face, not run by run
+/// in the fonts it was drawn in, so the rewrite keeps the row's width.
+#[test]
+fn a_row_restyled_into_another_face_is_measured_in_that_face() {
+    let mut doc = text_page("BT /F1 12 Tf 72 700 Td (Hello world) Tj ET");
+    let before = text::text_lines(&doc, 0).unwrap()[0].rect;
+    // A coloured range sends the edit through the styled path; the bold applies to every row.
+    let range = text::RangeStyle {
+        range: 0..5,
+        family: None,
+        resource: None,
+        size: None,
+        color: Some([1.0, 0.0, 0.0]),
+        underline: None,
+        char_spacing: None,
+        scale: None,
+    };
+    let style = text::BlockStyle { bold: Some(true), ranges: vec![range], ..Default::default() };
+    text::rewrite_block(&mut doc, 0, 0, Some("Hello world"), &style).unwrap();
+    let lines = text::text_lines(&reopen(&doc), 0).unwrap();
+    let (left, right) = lines.iter().fold((f64::MAX, f64::MIN), |(l, r), line| (l.min(line.rect[0]), r.max(line.rect[2])));
+    assert!(lines.iter().all(|l| l.base_font == "Helvetica-Bold"), "{lines:?}");
+    assert!(((right - left) - (before[2] - before[0])).abs() < 0.5, "{left}..{right} against {before:?}");
+}
+
 #[test]
 fn text_lines_are_found_and_replaced_in_place() {
     let mut doc =
@@ -5490,6 +5609,81 @@ fn moving_an_image_moves_its_own_clip_too() {
     let mut doc = image_page_with(shared);
     images::change_image(&mut doc, 0, 0, &images::ImageChange::Transform(images::rect_to_rect(before, target))).unwrap();
     assert!(close(first_rect_in_user_space(&doc), [100.0, 100.0, 300.0, 200.0]));
+}
+
+/// Dark pixels of page 0 (an 800 pt page rendered at scale 1) inside user-space box `r`.
+fn ink_in(doc: &Document, r: [f64; 4]) -> usize {
+    let bytes = write_incremental(doc, &SaveOptions::default()).unwrap();
+    let mut renderer = pdfcraft_render::PageRenderer::new(Arc::new(bytes), pdfcraft_render::RenderConfig::default());
+    let page =
+        renderer.render(pdfcraft_render::RenderRequest { page: 0, kind: pdfcraft_render::RequestKind::Pixels, scale: 1.0, ..Default::default() });
+    let mut dark = 0;
+    for y in (800.0 - r[3]) as u32..(800.0 - r[1]) as u32 {
+        for x in r[0] as u32..r[2] as u32 {
+            let i = ((y * page.width + x) * 4) as usize;
+            dark += usize::from(page.rgba.get(i..i + 4).is_some_and(|p| p[0] < 128 && p[3] > 0));
+        }
+    }
+    dark
+}
+
+/// #9276: report generators draw every field in a clip of its own (`q re W n BT … ET Q`). A
+/// paragraph moved out of its row takes that clip along, so it still shows where it was dropped,
+/// and so does its text after an edit. A clip that also holds text left behind stays put.
+#[test]
+fn moving_a_paragraph_moves_its_own_clip_too() {
+    let field = "q 40 590 300 20 re W n BT /F1 12 Tf 0 0 0 rg 50 595 Td (Mobile: 12345) Tj ET Q";
+    let content = format!("{field} BT /F1 12 Tf 50 700 Td (Heading) Tj ET");
+    let mut doc = text_page(&content);
+    let row = [40.0, 590.0, 340.0, 610.0];
+    let below = [40.0, 440.0, 340.0, 460.0];
+    assert!(ink_in(&doc, row) > 50);
+    let index = editable_objects(&doc, 0).unwrap().iter().position(|o| o.text.as_deref() == Some("Mobile: 12345")).unwrap();
+    move_objects(&mut doc, 0, &[ObjectTarget { kind: ObjectKind::Text, index }], [0.0, -150.0]).unwrap();
+    let mut doc = reopen(&doc);
+    assert!(ink_in(&doc, below) > 50, "the moved text shows below");
+    assert_eq!(ink_in(&doc, row), 0, "and is gone from its row");
+    assert!(close(first_rect_in_user_space(&doc), below), "its clip moved with it: {:?}", first_rect_in_user_space(&doc));
+    assert!(ink_in(&doc, [40.0, 690.0, 340.0, 720.0]) > 50, "the text outside the clip stays");
+    // Edited where it now is, it still shows (the editor's draft looked right; the page did not).
+    let block = text::text_blocks(&doc, 0).unwrap().iter().position(|b| b.text == "Mobile: 12345").unwrap();
+    text::replace_block(&mut doc, 0, block, "Mobile: 67890").unwrap();
+    let mut doc = reopen(&doc);
+    assert!(ink_in(&doc, below) > 50, "the edited text shows");
+    // Moved again, sideways this time, the clip follows once more.
+    let index = editable_objects(&doc, 0).unwrap().iter().position(|o| o.text.as_deref() == Some("Mobile: 67890")).unwrap();
+    move_objects(&mut doc, 0, &[ObjectTarget { kind: ObjectKind::Text, index }], [200.0, 0.0]).unwrap();
+    let doc = reopen(&doc);
+    assert!(close(first_rect_in_user_space(&doc), [240.0, 440.0, 540.0, 460.0]), "{:?}", first_rect_in_user_space(&doc));
+    assert!(ink_in(&doc, [240.0, 440.0, 540.0, 460.0]) > 50);
+
+    // Under a scaled page transform the move is still in user space.
+    let scaled = "q 0.5 0 0 0.5 0 0 cm q 80 1180 600 40 re W n BT /F1 24 Tf 100 1190 Td (Scaled) Tj ET Q Q";
+    let mut doc = text_page(scaled);
+    move_objects(&mut doc, 0, &[ObjectTarget { kind: ObjectKind::Text, index: 0 }], [0.0, -150.0]).unwrap();
+    let doc = reopen(&doc);
+    assert!(close(first_rect_in_user_space(&doc), below), "{:?}", first_rect_in_user_space(&doc));
+    assert!(ink_in(&doc, below) > 50);
+
+    // A clip that also holds a paragraph left behind stays where it is.
+    let shared = "q 40 560 300 60 re W n BT /F1 12 Tf 50 595 Td (Moved) Tj ET BT /F1 12 Tf 50 565 Td (Stays) Tj ET Q";
+    let mut doc = text_page(shared);
+    let index = editable_objects(&doc, 0).unwrap().iter().position(|o| o.text.as_deref() == Some("Moved")).unwrap();
+    move_objects(&mut doc, 0, &[ObjectTarget { kind: ObjectKind::Text, index }], [0.0, -150.0]).unwrap();
+    let doc = reopen(&doc);
+    assert!(close(first_rect_in_user_space(&doc), [40.0, 560.0, 340.0, 620.0]));
+    assert!(ink_in(&doc, [40.0, 560.0, 340.0, 580.0]) > 30, "the text left behind still shows");
+
+    // A field clip nested in a clip shared with other drawing still moves, within that clip,
+    // which stays.
+    let nested = "q 40 400 300 220 re W n 0 0 1 rg 300 600 10 10 re f q 40 590 200 20 re W n BT /F1 12 Tf 0 0 0 rg 50 595 Td (Nested) Tj ET Q Q";
+    let mut doc = text_page(nested);
+    let index = editable_objects(&doc, 0).unwrap().iter().position(|o| o.text.as_deref() == Some("Nested")).unwrap();
+    move_objects(&mut doc, 0, &[ObjectTarget { kind: ObjectKind::Text, index }], [0.0, -150.0]).unwrap();
+    let doc = reopen(&doc);
+    assert!(ink_in(&doc, [40.0, 440.0, 240.0, 460.0]) > 30, "the moved text shows inside the shared clip");
+    assert_eq!(ink_in(&doc, [40.0, 590.0, 240.0, 610.0]), 0, "and is gone from its row");
+    assert!(close(first_rect_in_user_space(&doc), [40.0, 400.0, 340.0, 620.0]), "the shared clip stays");
 }
 
 fn close(a: [f64; 4], b: [f64; 4]) -> bool {
@@ -7807,6 +8001,35 @@ fn a_one_row_title_keeps_its_centre_when_it_grows_and_when_it_wraps() {
     for i in &blocks[0].lines {
         let r = lines[*i].rect;
         assert!(((r[0] + r[2]) / 2.0 - centre).abs() < 2.0, "row {:?} stays centred on {centre}", lines[*i].text);
+    }
+}
+
+/// #9327: on a page where every row is centred and starts at its own left edge, no left edge is the page's, so
+/// editing a row (whatever others sit a few points from its own edge) keeps its centre, run after run.
+#[test]
+fn a_centred_row_on_an_all_centred_page_keeps_its_centre_when_it_grows() {
+    // Six one-row paragraphs in three pairs of nearly equal widths (an `i` is 2.664 pt wide at 12 pt), so each row has
+    // another whose left edge is under half its font size away; all are centred on x = 300.
+    let counts = [30usize, 32, 60, 62, 90, 92];
+    let rows: Vec<String> = counts.iter().map(|n| "i".repeat(*n)).collect();
+    let src: String = rows
+        .iter()
+        .enumerate()
+        .map(|(k, row)| format!("BT /F1 12 Tf 1 0 0 1 {:.3} {} Tm ({row}) Tj ET\n", 300.0 - row.len() as f64 * 1.332, 700 - 60 * k))
+        .collect();
+    for row in &rows {
+        let mut doc = text_page(&src);
+        let blocks = text::text_blocks(&doc, 0).unwrap();
+        let at = blocks.iter().position(|b| &b.text == row).expect("the row is a paragraph of its own");
+        let centre = (blocks[at].rect[0] + blocks[at].rect[2]) / 2.0;
+        assert!((centre - 300.0).abs() < 1.0, "the row is centred on the page: {centre}");
+        let grown = format!("{row} and some more words");
+        text::rewrite_block(&mut doc, 0, at, Some(&grown), &text::BlockStyle::default()).unwrap();
+        let doc = reopen(&doc);
+        let blocks = text::text_blocks(&doc, 0).unwrap();
+        let after = blocks.iter().find(|b| b.text == grown).expect("the grown row is a paragraph");
+        let now = (after.rect[0] + after.rect[2]) / 2.0;
+        assert!((now - centre).abs() < 1.0, "the grown row keeps its centre {centre}, it is {now}");
     }
 }
 
@@ -11286,6 +11509,46 @@ fn a_new_character_comes_from_the_source_fonts_own_embedded_program() {
             "{to}: the source program draws it"
         );
     }
+}
+
+#[test]
+fn turned_paragraph_takes_a_document_font_in_its_displayed_writing_direction() {
+    let inter = include_bytes!("../../../assets/fonts/Inter-Regular.ttf");
+    for (rotation, matrix) in [(90, "0 1 -1 0"), (180, "-1 0 0 -1"), (270, "0 -1 1 0")] {
+        let mut doc = text_page(&format!("q 1 0 0 1 11 17 cm BT /F1 14 Tf {matrix} 240 360 Tm (Site survey) Tj ET Q"));
+        let page = pdfcraft_model::pages(&doc).remove(0);
+        doc.update_dict(page.obj, |p| {
+            p.set(b"Rotate".to_vec(), Object::Int(rotation));
+            p.set(b"CropBox".to_vec(), Object::Array([20, 40, 550, 690].map(Object::Int).to_vec()));
+        })
+        .unwrap();
+        let original = text::text_lines(&doc, 0).unwrap().remove(0);
+        let resource = text::register_text_font(&mut doc, 0, inter).unwrap();
+        let style = text::BlockStyle { resource: Some(resource.clone()), ..Default::default() };
+        let draft = "Șoseaua nouă";
+        let preview = text::text_edit_layout(&doc, 0, 0, draft, &style).unwrap();
+        assert_eq!(text::text_lines(&doc, 0).unwrap()[0].text, original.text);
+        text::rewrite_block(&mut doc, 0, 0, Some(draft), &style).unwrap();
+        let saved = reopen(&doc);
+        let edited = text::text_lines(&saved, 0).unwrap().remove(0);
+        assert_eq!(edited.text, draft);
+        assert_eq!(edited.font, resource);
+        assert!((edited.rotation() - original.rotation()).abs() < 0.01);
+        let [x, y] = edited.baseline();
+        let [old_x, old_y] = original.baseline();
+        assert!((x - old_x).hypot(y - old_y) < 1.0, "{rotation}: {:?} vs {:?}", edited.baseline(), original.baseline());
+        let bounds = preview.draft_rect.unwrap();
+        assert!(bounds.iter().zip(edited.rect).all(|(a, b)| (a - b).abs() < 0.1));
+    }
+}
+
+#[test]
+fn a_document_font_for_text_still_sideways_on_screen_is_refused_before_mutation() {
+    let mut doc = text_page("BT /F1 12 Tf 0 1 -1 0 72 300 Tm (Sideways caption) Tj ET");
+    let style = text::BlockStyle { resource: Some("F4".into()), ..Default::default() };
+    let before = page_content_bytes(&doc, 0);
+    assert!(text::rewrite_block(&mut doc, 0, 0, None, &style).unwrap_err().to_string().contains("upright"));
+    assert_eq!(page_content_bytes(&doc, 0), before);
 }
 
 #[test]
