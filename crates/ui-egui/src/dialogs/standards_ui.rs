@@ -234,6 +234,14 @@ fn finding(id: u64, i: &Issue) -> Finding {
     Finding::new(id, Severity::Error, format!("{}{page}", i.said(&crate::i18n::words))).detail(format!("ISO 19005 {}{fix}", i.clause))
 }
 
+impl PdfCraftApp {
+    /// Preflight: the print-readiness report of the active document (it is not changed).
+    /// brian-local: the report is computed; its dialog (the old window layer) is not yet ported.
+    pub fn preflight_check(&mut self) {
+        self.preflight_report = self.active_ids().and_then(|(_, id)| self.session.get(id)).map(|d| d.print_readiness().text()).unwrap_or_default();
+    }
+}
+
 #[cfg(test)]
 mod wording_tests {
     /// The Standards panel reports what PdfCraft's own checks found; only a run of an external
@@ -245,13 +253,5 @@ mod wording_tests {
         for phrase in [concat!("conform", "s to"), concat!("now ", "conforms")] {
             assert!(!source.contains(phrase), "a standards message makes a claim only a validator run can make: {phrase}");
         }
-    }
-}
-
-impl PdfCraftApp {
-    /// Preflight: the print-readiness report of the active document (it is not changed).
-    /// brian-local: the report is computed; its dialog (the old window layer) is not yet ported.
-    pub fn preflight_check(&mut self) {
-        self.preflight_report = self.active_ids().and_then(|(_, id)| self.session.get(id)).map(|d| d.print_readiness().text()).unwrap_or_default();
     }
 }
