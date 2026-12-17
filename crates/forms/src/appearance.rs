@@ -307,8 +307,8 @@ enum FontText {
     Simple(Box<Metrics>),
     /// A composite font with a predefined Unicode CMap.
     Unicode(UnicodeCMap),
-    /// The embedded Inter stand-in (`/DR /Font /PCUni`, see [`crate::UNICODE_FONT`]) for text the
-    /// form's font and Helvetica can't hold: Vietnamese, Central European, Greek, Cyrillic.
+    /// The embedded Inter stand-in (`/DR /Font /PCUni`, see [`crate::UNICODE_FONT`]) for Vietnamese
+    /// the form's font can't hold.
     Inter(Box<Metrics>),
 }
 
@@ -835,7 +835,7 @@ pub(crate) fn thai_refusal(doc: &Document, f: &Field, text: &str) -> Option<Stri
 }
 
 /// [`field_appearance_drawn`], and whether the text drawn is cut off by the box.
-// The Inter fallback (text Helvetica can't hold: Vietnamese, Greek, Cyrillic) adds one choice of
+// The Inter stand-in for Vietnamese adds one choice of
 // font to upstream's steps, which reads best kept in one place.
 #[allow(clippy::cognitive_complexity)]
 fn field_appearance_fit(doc: &Document, f: &Field, w: &Widget, values: &[String], format: bool) -> (Stream, Option<char>, Option<Overflow>) {
@@ -895,20 +895,17 @@ fn field_appearance_fit(doc: &Document, f: &Field, w: &Widget, values: &[String]
     // bundled Inter face in the same way, beside the font that draws the rest (#6822): the value is
     // stored as typed either way, and this keeps its appearance from showing `?`.
     let latin = !dr.as_ref().is_some_and(|(_, enc)| can_show(enc, &latin_text, false));
-    let (font_name, font_obj, enc) = match dr.filter(|(_, enc)| can_show(enc, &latin_text, latin)) {
-        Some((o, enc)) => (da.font.clone(), o, enc),
-        None => match inter_font(doc).filter(|(_, enc)| {
-            // Helvetica writes what WinAnsi lacks as `?`; Inter takes over only then.
-            let helvetica_holds = if f.kind == FieldKind::List {
-                f.options.iter().all(|(_, d)| FontText::WinAnsi.first_unencodable(d).is_none())
-            } else {
-                FontText::WinAnsi.first_unencodable(&text.replace(['\n', '\r'], " ")).is_none()
-            };
-            !helvetica_holds && can_show(enc, &latin_text, false)
-        }) {
-            Some((o, enc)) => (crate::UNICODE_FONT.to_string(), o, enc),
-            None => ("Helv".to_string(), helvetica(), FontText::WinAnsi),
-        },
+    // Vietnamese is set in Inter throughout instead, so a word doesn't mix two faces.
+    let vietnamese = || {
+        let holds = |s: &str| pdfcraft_fonts::unicode::vietnamese(&s.replace(['\n', '\r'], " "));
+        if f.kind == FieldKind::List { f.options.iter().any(|(_, d)| holds(d)) } else { holds(&text) }
+    };
+    let inter = if latin && vietnamese() { inter_font(doc).filter(|(_, enc)| can_show(enc, &latin_text, false)) } else { None };
+    let latin = latin && inter.is_none();
+    let (font_name, font_obj, enc) = match (inter, dr.filter(|(_, enc)| can_show(enc, &latin_text, latin))) {
+        (Some((o, enc)), _) => (crate::UNICODE_FONT.to_string(), o, enc),
+        (None, Some((o, enc))) => (da.font.clone(), o, enc),
+        (None, None) => ("Helv".to_string(), helvetica(), FontText::WinAnsi),
     };
     let width_of = |text: &str, size: f64| {
         if thai || latin { shaped_text::fallback_width(text, size, thai, latin, |s, size| enc.width(s, size)) } else { enc.width(text, size) }

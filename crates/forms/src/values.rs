@@ -659,15 +659,15 @@ pub(crate) fn merged_appearance(doc: &Document, widget: ObjRef, fresh: &Dict) ->
     apd
 }
 
-/// The `/DR` font name of the embedded Inter that draws field values the form's fonts and
-/// Helvetica can't hold (Vietnamese, Central European, Greek, Cyrillic).
+/// The `/DR` font name of the embedded Inter that draws Vietnamese field values the form's font
+/// can't hold.
 pub const UNICODE_FONT: &str = "PCUni";
 
 /// Put Inter in the form's default resources (`/DR /Font /PCUni`), embedded once, when a value
 /// needs it (`pdfcraft_fonts::unicode`). Field appearances then draw such values with it instead
 /// of `?`.
 fn ensure_unicode_font(doc: &mut Document, texts: &[&str]) -> Result<(), FormError> {
-    if !texts.iter().any(|t| pdfcraft_fonts::unicode::needed_for(&t.replace(['\n', '\r'], ""))) {
+    if !texts.iter().any(|t| pdfcraft_fonts::unicode::vietnamese(&t.replace(['\n', '\r'], ""))) {
         return Ok(());
     }
     let Some(root) = doc.root() else { return Ok(()) };

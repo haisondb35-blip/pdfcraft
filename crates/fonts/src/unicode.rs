@@ -32,6 +32,14 @@ pub fn needed_for(text: &str) -> bool {
     crate::first_undrawable(text).is_some() && covers(text)
 }
 
+/// Vietnamese text that Inter draws in full: it has a letter of the Vietnamese alphabet WinAnsi
+/// lacks. Such text is set in Inter throughout, so a word doesn't mix two faces; other text WinAnsi
+/// lacks (Greek, Cyrillic, Central European) takes the bundled-face paths its callers have.
+pub fn vietnamese(text: &str) -> bool {
+    let letter = |c: char| matches!(c, 'ă' | 'Ă' | 'đ' | 'Đ' | 'ĩ' | 'Ĩ' | 'ũ' | 'Ũ' | 'ơ' | 'Ơ' | 'ư' | 'Ư' | '\u{1EA0}'..='\u{1EF9}');
+    crate::compose_vietnamese(text).chars().any(letter) && covers(text)
+}
+
 /// Width of `text` set in Inter at `size` points.
 pub fn width(text: &str, size: f64, bold: bool) -> f64 {
     let Ok(font) = FontRef::new(face(bold)) else { return crate::helvetica_width(text, size) };
@@ -98,6 +106,8 @@ mod tests {
     fn vietnamese_needs_and_gets_inter() {
         assert!(needed_for("Tiếng Việt"));
         assert!(needed_for("Ti\u{00EA}\u{0301}ng"), "decomposed is composed first");
+        assert!(vietnamese("Tiếng Việt") && vietnamese("Ti\u{00EA}\u{0301}ng"));
+        assert!(!vietnamese("Café") && !vietnamese("Καλημέρα") && !vietnamese("Привет"));
         assert!(!needed_for("café"), "WinAnsi text keeps the standard fonts");
         assert!(!needed_for("日本"), "Inter has no Han");
         assert!(width("Việt", 10.0, false) > width("Vi", 10.0, false));

@@ -434,7 +434,7 @@ pub(super) fn draw(doc: &mut Document, c: &Content, view: [f64; 6], taken: &Dict
                 out.extend_from_slice(b"Q\n");
                 return Ok(DrawnItem { stream: out, resources: res, custom_rect: None });
             }
-            // Vietnamese and other text WinAnsi can't encode: Inter, embedded (italic is slanted).
+            // Vietnamese: Inter, embedded (italic is slanted).
             let inter = if super::layout::unicode_text(t) {
                 let e = pdfcraft_fonts::unicode::Embedded::new(doc, taken, "PCUni", t.bold).map_err(EditError::Invalid)?;
                 fonts.set(e.resource.clone().into_bytes(), e.font.clone());
@@ -442,7 +442,7 @@ pub(super) fn draw(doc: &mut Document, c: &Content, view: [f64; 6], taken: &Dict
             } else {
                 None
             };
-            // What our Inter (above) leaves: upstream's bundled face (#9016).
+            // Other text WinAnsi can't encode (#9016).
             if inter.is_none() && needs_inter_face(t) {
                 return draw_inter_face(doc, t, taken, out);
             }

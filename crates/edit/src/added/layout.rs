@@ -24,11 +24,11 @@ pub(super) fn latin_width_in(t: &AddedText, s: &str, inter: bool) -> f64 {
     w + t.char_spacing * s.chars().count() as f64
 }
 
-/// A text item drawn in Inter (`pdfcraft_fonts::unicode`): it has characters the standard fonts
-/// can't encode (Vietnamese, Central European, Greek, Cyrillic), all of which Inter draws, and no
-/// Arabic or Thai (those are shaped with their own faces).
+/// A Vietnamese text item, drawn in Inter throughout (`pdfcraft_fonts::unicode`), with no Arabic,
+/// Hebrew or Thai (those are shaped with their own faces). Greek, Cyrillic and Central European
+/// text takes `draw_inter_face`.
 pub(super) fn unicode_text(t: &AddedText) -> bool {
-    !t.text.chars().any(|c| is_arabic(c) || is_hebrew(c) || is_thai(c)) && pdfcraft_fonts::unicode::needed_for(&t.text.replace('\n', ""))
+    !t.text.chars().any(|c| is_arabic(c) || is_hebrew(c) || is_thai(c)) && pdfcraft_fonts::unicode::vietnamese(&t.text.replace('\n', ""))
 }
 
 /// The lines of a text item after wrapping to its box width.
