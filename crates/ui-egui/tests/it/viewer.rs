@@ -1662,6 +1662,27 @@ fn optimizer_audits_space_usage() {
     assert_eq!(h.state().dialogs.open_dialogs().len(), 1, "back to the optimizer");
 }
 
+/// Print production ▸ Preflight shows the print-readiness report of the open document, and
+/// Verify runs it again.
+#[test]
+fn preflight_shows_the_print_readiness_report() {
+    let mut h = harness();
+    assert!(h.execute("preflight.run"));
+    h.run_steps(3);
+    let report = h.state().preflight_report.clone();
+    assert!(report.starts_with("Print readiness"), "{report}");
+    assert!(report.contains("Page 1: media"), "{report}");
+    let first = report.lines().next().unwrap().to_string();
+    h.get_by_role_and_label(egui::accesskit::Role::Dialog, "Preflight").get_by_label(&first);
+    h.state_mut().preflight_report.clear();
+    h.get_by_role_and_label(egui::accesskit::Role::Dialog, "Preflight").get_by_label("Verify").click();
+    h.run_steps(3);
+    assert_eq!(h.state().preflight_report, report, "the same document gives the same report");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert!(h.state().dialogs.open_dialogs().is_empty(), "Escape closes it");
+}
+
 #[test]
 fn audit_space_usage_opens_the_space_audit_on_its_own() {
     // #8993: All tools ▸ Compress a PDF ▸ Audit space usage was still Planned and did nothing.

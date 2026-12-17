@@ -639,8 +639,7 @@ impl PdfCraftApp {
             "compare-files" => crate::compare_ui::open_compare_dialog(self, ctx),
             "action-wizard" => crate::actions_ui::open_wizard(self, ctx, None),
             "pdfa" => self.open_pdfa(),
-            // brian-local: Preflight's dialog is not yet ported to the craft dialog host.
-            "preflight" => return Err("preflight: the dialog is not available in this build yet".into()),
+            "preflight" => self.open_preflight(),
             "signature" => {
                 let initials = field == Some("initials");
                 let editing = if initials { self.initials.is_some() } else { self.signature.is_some() };

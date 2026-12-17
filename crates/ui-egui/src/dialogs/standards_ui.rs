@@ -7,7 +7,7 @@ use craft::ui::dialog::{DialogId, DialogResult, DialogStack, StackDialog, dialog
 use craft::ui::display::{Shade, Text};
 use craft::ui::form::Field;
 use craft::ui::list::{Finding, Findings, FindingsList, FindingsSummary, FindingsWords, Severity};
-use craft::ui::patterns::form_dialogs::FormDialog;
+use craft::ui::patterns::form_dialogs::{FormButtons, FormDialog};
 use craft::ui::pickers::Select;
 use craft::ui::sections::{DialogRole, FooterButton};
 use egui::Ui;
@@ -236,9 +236,66 @@ fn finding(id: u64, i: &Issue) -> Finding {
 
 impl PdfCraftApp {
     /// Preflight: the print-readiness report of the active document (it is not changed).
-    /// brian-local: the report is computed; its dialog (the old window layer) is not yet ported.
     pub fn preflight_check(&mut self) {
         self.preflight_report = self.active_ids().and_then(|(_, id)| self.session.get(id)).map(|d| d.print_readiness().text()).unwrap_or_default();
+    }
+
+    /// Opens Preflight on a fresh report.
+    pub(crate) fn open_preflight(&mut self) {
+        self.preflight_check();
+        let dialog = PreflightDialog { id: dialog_id("preflight"), form: NoForm, report: self.preflight_report.clone(), again: false };
+        crate::dialogs::host::open(self, dialog);
+    }
+
+    /// Checks again when the open dialog asked for it.
+    pub(crate) fn preflight_pass(&mut self) {
+        if !self.dialogs.get_mut::<PreflightDialog>().is_some_and(|d| std::mem::take(&mut d.again)) {
+            return;
+        }
+        self.preflight_check();
+        if let Some(d) = self.dialogs.get_mut::<PreflightDialog>() {
+            d.report.clone_from(&self.preflight_report);
+        }
+    }
+}
+
+/// Preflight has nothing to fill in.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct NoForm;
+
+/// Print production ▸ Preflight: what a press looks at (image resolution where drawn, page boxes and bleed, output
+/// intents, fonts not embedded, the PDF/A structural result). Verification only; Verify checks again.
+pub(crate) struct PreflightDialog {
+    id: DialogId,
+    form: NoForm,
+    report: String,
+    again: bool,
+}
+
+impl StackDialog for PreflightDialog {
+    type Result = ();
+
+    fn id(&self) -> DialogId {
+        self.id
+    }
+
+    fn show(&mut self, ui: &mut Ui, _: &DialogStack) -> Option<DialogResult<()>> {
+        let PreflightDialog { form, report, again, .. } = self;
+        let out = FormDialog::new(tl!("Preflight"), Bind::bound(&mut *form))
+            .buttons(FormButtons::Close)
+            .cancel_label(tl!("Close").to_string())
+            .alt_resets(false)
+            .extra_buttons([FooterButton::new(tl!("Verify").to_string(), DialogRole::Other)])
+            .show(ui, |ui, _, _| {
+                for line in report.lines() {
+                    Text::new(line.to_string()).show(ui);
+                }
+                true
+            });
+        if out.picked == Some(2) {
+            *again = true;
+        }
+        out.closed.map(|_| DialogResult::Cancel)
     }
 }
 

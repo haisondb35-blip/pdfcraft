@@ -560,9 +560,7 @@ impl PdfCraftApp {
             "actions.wizard" => crate::actions_ui::open_wizard(self, ctx, None),
             "actions.distribution" => crate::actions_ui::open_wizard(self, ctx, Some("Prepare for Distribution")),
             "actions.optimize_scans" => crate::actions_ui::open_wizard(self, ctx, Some("Optimize Scanned Documents")),
-            // brian-local: the Preflight report and the space audit were dialogs of the old window
-            // layer; they are not yet ported to the craft dialog host.
-            "preflight.run" => self.notify_tr("Not available in this build yet"),
+            "preflight.run" => self.open_preflight(),
             "create.blank" => self.create_blank(),
             "create.file" => self.open_dialog(),
             "create.multiple" => self.create_multiple_dialog(),
