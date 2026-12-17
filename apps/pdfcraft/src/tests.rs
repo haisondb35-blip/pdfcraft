@@ -195,11 +195,21 @@ fn a_failed_update_says_why_at_the_next_start() {
     assert!(notices.is_empty(), "{notices:?}");
     // The file is outside PdfCraft's hands: a long one is cut, not shown whole. Its start and its
     // end stay, and the end of a failed put-back says where the previous files are.
-    let long = format!(
-        "couldn't replace pdfcraft.exe ({}); couldn't put back pdfcraft.exe (Access is denied). The previous files are in C:\\PdfCraft\\update-recovery-1",
-        "é".repeat(100_000)
-    );
-    std::fs::write(paths.logs().join("self-update-error.txt"), long).unwrap();
+    let long = |filler: usize| {
+        format!(
+            "couldn't replace pdfcraft.exe ({}); couldn't put back pdfcraft.exe (Access is denied). The previous files are in C:\\PdfCraft\\update-recovery-1",
+            "é".repeat(filler)
+        )
+    };
+    // craft-update reads no more than the first 4096 bytes, so past that only the length holds.
+    std::fs::write(paths.logs().join("self-update-error.txt"), long(100_000)).unwrap();
+    let mut app = crate::startup::test_app();
+    super::notify_failed_update(&mut app, &paths);
+    let notices = shown(app);
+    let notice = notices.first().map(String::as_str).unwrap_or_default();
+    assert!(notice.contains("couldn't replace pdfcraft.exe (éé"), "{notice}");
+    assert!(notice.chars().count() < 700, "{} chars", notice.chars().count());
+    std::fs::write(paths.logs().join("self-update-error.txt"), long(1_500)).unwrap();
     let mut app = crate::startup::test_app();
     super::notify_failed_update(&mut app, &paths);
     let notices = shown(app);
