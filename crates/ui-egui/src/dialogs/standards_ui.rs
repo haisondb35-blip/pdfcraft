@@ -237,7 +237,7 @@ fn finding(id: u64, i: &Issue) -> Finding {
 impl PdfCraftApp {
     /// Preflight: the print-readiness report of the active document (it is not changed).
     pub fn preflight_check(&mut self) {
-        self.preflight_report = self.active_ids().and_then(|(_, id)| self.session.get(id)).map(|d| d.print_readiness().text()).unwrap_or_default();
+        self.preflight_report = self.active_ids().and_then(|(_, id)| self.session.get(id)).map(|d| d.print_readiness().map_or_else(|e| e.to_string(), |report| report.text())).unwrap_or_default();
     }
 
     /// Opens Preflight on a fresh report.
