@@ -3360,8 +3360,8 @@ milestone = "M6"
 status = "partial"
 commands = []
 tools = ["js_page"]
-evidence = ["crates/forms/src/tests.rs::page_scripts_are_the_pages_own_then_each_annotations_in_order", "crates/engine/src/live_scripts_tests.rs::page_actions_start_timers_that_turn_an_animations_frames_without_changing_the_document", "crates/automation/tests/it/page_actions.rs::js_page_and_js_advance_run_an_animation_that_page_render_draws"]
-notes = "JavaScript page actions run in the document's script realm when the page being read changes (the active tab's current page): the page's own open and close actions (/AA /O, /C) and its annotations' page-open, page-visible, page-close and page-invisible actions (/PO, /PV, /PC, /PI), which start and stop LaTeX animate animations. Fields they show, hide or give another icon change only how the document is shown (not saved, printed or exported); values they change are one undoable edit. Not yet: non-JavaScript page actions, actions chained with /Next, and the page-visible/invisible distinction for pages scrolled into view without becoming current."
+evidence = ["crates/forms/src/tests.rs::page_scripts_open_the_page_first_and_close_its_annotations_first", "crates/engine/src/live_scripts_tests.rs::page_actions_start_timers_that_turn_an_animations_frames_without_changing_the_document", "crates/engine/src/live_scripts_tests.rs::page_actions_close_annotations_before_the_page_and_then_open_the_next_page", "crates/automation/tests/it/page_actions.rs::js_page_and_js_advance_run_an_animation_that_page_render_draws"]
+notes = "JavaScript page actions run in the document's script realm when the page being read changes (the active tab's current page): the page's own open and close actions (/AA /O, /C) and its annotations' page-open, page-visible, page-close and page-invisible actions (/PO, /PV, /PC, /PI), which start and stop LaTeX animate animations. The page open action precedes its annotations; the annotations close before the page close action. Fields they show, hide or give another icon change only how the document is shown (not saved, printed or exported); values they change are one undoable edit. Not yet: non-JavaScript page actions, actions chained with /Next, and the page-visible/invisible distinction for pages scrolled into view without becoming current."
 
 [[feature]]
 id = "organize.page-templates"
@@ -9614,8 +9614,8 @@ milestone = "M12"
 status = "shipped"
 commands = ["doc.compare"]
 tools = ["doc_compare"]
-evidence = ["crates/compare/src/lib.rs::finds_changed_regions", "crates/compare/src/similarity.rs::identical_pictures_score_highest_and_more_damage_scores_lower", "crates/engine/src/tests.rs::comparing_two_versions_of_a_document", "crates/automation/tests/it/automation.rs::comparing_documents_through_tools"]
-notes = "Pages rendered at 72 dpi and compared page by page; differing regions shaded orange where no text change explains them. Automation also reports each page's structural similarity (SSIM on luma), null for a page that could not be compared; the GUI does not show it yet."
+evidence = ["crates/compare/src/lib.rs::finds_changed_regions", "crates/compare/src/similarity.rs::identical_pictures_score_highest_and_more_damage_scores_lower", "crates/engine/src/tests.rs::comparing_two_versions_of_a_document", "crates/automation/tests/it/automation.rs::comparing_documents_through_tools", "crates/ui-egui/tests/it/compare.rs::compare_panel_shows_each_pages_similarity", "crates/ui-egui/tests/it/compare.rs::compare_panel_says_how_many_pages_were_not_scored", "crates/ui-egui/src/workflows/compare_ui.rs::percent_never_reads_100_for_a_page_with_a_listed_difference"]
+notes = "Pages rendered at 72 dpi and compared page by page; differing regions shaded orange where no text change explains them. Automation also reports each page's structural similarity (SSIM on luma), null for a page that could not be compared. The Compare panel keeps a \"Page similarity\" section, collapsed at first, with one row per scored page (\"New file, page n: x% alike\"), never 100% for a page whose rendering differs or that has a listed visual difference (the score is on luma, so a colour-only change can score 1), and a line saying how many pages in the compared range were not scored."
 
 [[feature]]
 id = "misc.compare-side-by-side"
