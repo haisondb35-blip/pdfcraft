@@ -139,7 +139,7 @@ fn the_window_and_windows_taskbar_icons_load_from_the_bundled_png() {
     }
 }
 
-// The notices the window shows after one frame of `app`.
+/// The notices the window shows after one frame of `app`.
 fn shown(app: pdfcraft_ui_egui::PdfCraftApp) -> Vec<String> {
     let mut h = egui_kittest::Harness::builder().build_eframe(move |cc| {
         install_runtime(&cc.egui_ctx);
