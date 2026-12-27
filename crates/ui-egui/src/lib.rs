@@ -287,6 +287,8 @@ pub struct PdfCraftApp {
     pub(crate) assistant_shared: bool,
     /// The Claude pane's own control channel (a fresh token, a free port): requests from the Claude it started.
     pub(crate) assistant_control: Option<craft::automation::ControlChannel>,
+    /// The last pass that drew the Pages panel, for any document: switching or closing tabs doesn't open it again.
+    pub(crate) pages_panel_pass: u64,
     pub(crate) closed_tabs: Vec<String>,
     /// Browser-styled tab groups for document tabs.
     pub tab_groups: Vec<tab_group::TabGroup>,
