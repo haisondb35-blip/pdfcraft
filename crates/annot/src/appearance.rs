@@ -1681,7 +1681,7 @@ fn draw_free_text(
         n(rect[1]),
         n(rect[2] - rect[0]),
         n(rect[3] - rect[1]),
-        n(size),
+        crate::modify::size_n(size),
         rg(text_color)
     ));
     let mut out = c.into_bytes();
