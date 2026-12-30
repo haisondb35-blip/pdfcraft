@@ -38,6 +38,7 @@ mod print_colour;
 mod printing;
 mod reading;
 mod redact;
+mod region;
 #[cfg(feature = "mcp")]
 pub mod remote;
 mod rename_ink;
